@@ -1,0 +1,78 @@
+name: raizes-do-nordeste
+
+x-api-environment: &api-environment
+  ASPNETCORE_ENVIRONMENT: Production
+  Logging__Console__FormatterName: json
+  Logging__Console__FormatterOptions__IncludeScopes: "true"
+  Logging__Console__FormatterOptions__TimestampFormat: "yyyy-MM-ddTHH:mm:ss.fffZ"
+  Logging__Console__FormatterOptions__UseUtcTimestamp: "true"
+  ConnectionStrings__Database: Host=postgres;Port=5432;Database=raizes;Username=raizes;Password=${POSTGRES_PASSWORD:-raizes-compose-password};Maximum Pool Size=100
+  Jwt__SigningKey: ${JWT_SIGNING_KEY:-compose-demo-signing-key-change-me-0123456789abcdef}
+  PersonalData__EncryptionKey: ${PERSONAL_DATA_ENCRYPTION_KEY:-phBfuL4Ky833c2LGLHxlMdK+3gb29cedkR4WOI8F6qI=}
+  PaymentGateway__BaseUrl: http://payment-mock:8080
+  PaymentGateway__ApiKey: ${PAYMENT_GATEWAY_API_KEY:-compose-gateway-api-key}
+  PaymentGateway__WebhookSecret: ${PAYMENT_WEBHOOK_SECRET:-compose-webhook-secret-0123456789}
+  Database__ApplyMigrations: "true"
+  Database__SeedDemoData: ${SEED_DEMO_DATA:-true}
+  RateLimiting__GlobalPermitLimit: ${GLOBAL_PERMIT_LIMIT:-300}
+  RateLimiting__LoginPermitLimit: ${LOGIN_PERMIT_LIMIT:-30}
+  Cors__AllowedOrigins__0: ${CORS_ALLOWED_ORIGIN:-http://localhost:5173}
+  ReverseProxy__Enabled: "true"
+  ReverseProxy__TrustedNetworks__0: 172.28.0.10/32
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: raizes
+      POSTGRES_USER: raizes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raizes-compose-password}
+    ports:
+      - "${POSTGRES_HOST_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=raizes --dbname=raizes"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  payment-mock:
+    build:
+      context: .
+      dockerfile: src/RaizesDoNordeste.PaymentGatewayMock/Dockerfile
+    image: raizes-do-nordeste/payment-mock:local
+    restart: unless-stopped
+    environment:
+      Gateway__ApiKey: ${PAYMENT_GATEWAY_API_KEY:-compose-gateway-api-key}
+      Gateway__WebhookSecret: ${PAYMENT_WEBHOOK_SECRET:-compose-webhook-secret-0123456789}
+      Gateway__WebhookUrl: http://api:8080/api/v1/webhooks/payments
+      Gateway__PixConfirmationDelaySeconds: ${PIX_CONFIRMATION_DELAY_SECONDS:-3}
+    ports:
+      - "${PAYMENT_MOCK_HOST_PORT:-8081}:8080"
+
+  api:
+    build:
+      context: .
+      dockerfile: src/RaizesDoNordeste.Api/Dockerfile
+    image: raizes-do-nordeste/api:local
+    restart: unless-stopped
+    environment: *api-environment
+    ports:
+      - "${API_HOST_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payment-mock:
+        condition: service_healthy
+
+networks:
+  default:
+    name: raizes-backend
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  postgres-data:

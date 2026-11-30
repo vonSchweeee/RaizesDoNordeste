@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+.git/
+.vs/
+.vscode/
+.idea/
+artifacts/
+docs/
+tests/
+*.pdf
+.env
